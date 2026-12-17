@@ -1,99 +1,116 @@
-# Spotify ETL project · Part 1 (Bronze and Silver)
+# ETL Project – Spotify Dataset (Group 01)
 
-ETL course, CUNEF Universidad (professor: Sara Ventas). Group 1: Elena Saez, Marta Albea and Montserrat Rodríguez-Pina.
+ETL project in Databricks with the Kaggle dataset **"Spotify Dataset 1921-2020, 600k+ Tracks"**.
+The data is loaded into a Bronze layer, cleaned and checked in a Silver layer and (in Part 2) summarised in a Gold layer.
 
-We build a reproducible Bronze / Silver / Gold pipeline in Databricks on the Kaggle dataset **Spotify Dataset 1921-2020, 600k+ Tracks**. This repository holds Part 1: the Bronze and Silver layers, the quality checks and the technical report. Gold and the loading strategy are covered in Part 2.
+Team: Montserrat Rodríguez-Pina, Elena Saez & Marta Albea · CUNEF Universidad · 
 
-## Data source
+## 1. Input data
 
-- Dataset: [Spotify Dataset 1921-2020, 600k+ Tracks](https://www.kaggle.com/datasets/yamaerenay/spotify-dataset-19212020-600k-tracks) (Kaggle). The license and usage terms are the ones published on that page.
-- Accessed on: **02/12/2026**.
-- Files used: `tracks.csv`, `artists.csv` and `dict_artists.json`.
-- The original files are **not** in this repository (they are large). Download them from Kaggle and upload them to the Databricks volume as explained below. The notebooks never modify them.
+Three files from the Kaggle dataset:
 
-| File | Size | Records | What one record is |
-|---|---|---|---|
-| `tracks.csv` | 106.2 MiB | 586,672 | one track (20 columns) |
-| `artists.csv` | 61.9 MiB | 1,162,095 | one artist (5 columns) |
-| `dict_artists.json` | 317.2 MiB | 1 (the whole file, stored unparsed) | one JSON object: artist ids as keys, a list as each value |
+| File | Content | Rows |
+|---|---|---|
+| `tracks.csv` | One row per track (20 columns) | 586,672 |
+| `artists.csv` | One row per artist (id, followers, genres, name, popularity) | 1,162,095 |
+| `dict_artists.json` | One JSON object with artist information | 1 |
 
-Record counts are the ones obtained when running `01_bronze`. Sizes were read with `dbutils.fs.ls` and divided by 1024 × 1024.
+They must be stored in a Unity Catalog volume: `/Volumes/workspace/etl_project/source_files/`
+(they are not included in this repository because of their size).
 
-## Requirements
+`dict_artists.json` is loaded in Bronze to keep a raw copy of the dataset, but it is not used in Silver or Gold.
 
-- A Databricks workspace (Databricks Free Edition is enough). Spark and Delta come with it; no extra libraries need to be installed. The notebooks also use Python's standard library (`csv`, `ast`, `uuid`, `datetime`).
-- Permission to create a schema and a volume in a catalog (this project uses catalog `workspace`) and to upload files to the volume.
+## 2. Requirements
 
-## Notebooks and run order
+- Databricks Free Edition, catalog `workspace`.
+- Compute: **Serverless** (General compute, not a SQL warehouse).
+- Permission to create a schema and a volume.
+- No extra libraries: only PySpark, which is already available in Databricks.
 
-Run them in this order, in the same Databricks workspace folder (`%run ./00_config` needs `00_config` next to the notebook that calls it).
+## 3. Setup (once)
 
-| Order | Notebook | What it does | Status |
-|---|---|---|---|
-| 1 | `00_config` | Paths, schema and table names, provenance fields, ingestion time. The only notebook with values to edit. | Done |
-| 2 | `01_bronze` | Creates one Bronze Delta table per source, with explicit schemas, file and ingestion metadata, reconciled counts and a parser failure report. | Done |
-| 3 | `02_silver_tracks` | Profiling, cleaning and quality rules R-01 to R-10 for tracks. Creates `tracks_silver`, its quarantine, exceptions and quality log. | Done | 
-| 4 | `03_silver_artists` | Profiling, cleaning and quality rules A-01 to A-05 for artists. Creates `artists_silver`, its quarantine, exceptions and quality log, and the bridge tables `track_artist_silver` and `artist_genre_silver`. | Done | 
-| 5 | `04_quality` | Key checks (K-01, K-02), relationship check B-01, bridge consistency checks, summary of the 18 rules, and before/after summary. | Done | 
+1. Create the schema and the volume (in a notebook cell or in the SQL editor):
+   ```sql
+   CREATE SCHEMA IF NOT EXISTS workspace.etl_project;
+   CREATE VOLUME IF NOT EXISTS workspace.etl_project.source_files;
+   ```
+2. Upload `tracks.csv`, `artists.csv` and `dict_artists.json` to the volume
+   (Catalog → workspace → etl_project → source_files → Upload to this volume).
+3. Import the notebooks from the `notebooks/` folder into your workspace.
 
-`02_silver_tracks` must run before `03_silver_artists`, because the bridge table is built from the artist ids of `tracks_silver`. `04_quality` runs last.
+## 4. What to configure
 
-## How to run it
+Only the first code cells of each notebook (section `0. Configuration`):
 
-1. In Databricks, use a catalog and create a schema (this project uses catalog `workspace` and schema `etl_project`) and a volume inside it (`source_files`).
-2. Upload `tracks.csv`, `artists.csv` and `dict_artists.json` to the volume (Catalog → your schema → volume → Upload).
-3. Import the notebooks into one workspace folder. Their names must be exactly `00_config`, `01_bronze`, `02_silver_tracks`, `03_silver_artists` and `04_quality`.
-4. Open `00_config` and edit **only** these two lines:
-   - `SOURCE_DIR`: the volume folder, for example `/Volumes/workspace/etl_project/source_files`
-   - `TARGET_SCHEMA`: the schema where the tables are saved, for example `etl_project`
-5. Run each notebook from top to bottom (each one starts with `%run ./00_config`), in the order of the table above.
+| Variable | Value used | Meaning |
+|---|---|---|
+| `SOURCE_DIR` | `/Volumes/workspace/etl_project/source_files` | Folder with the three original files |
+| `TARGET_SCHEMA` | `etl_project` | Schema where all tables are saved |
 
-Everyone in the group must use the **same schema and table names**, because each notebook reads the tables of the previous one by name. Each person runs the notebooks in their own workspace.
+The catalog is read from the session. Table names are defined in the same cells. The configuration cells are the same in every notebook, so if a value changes it must be changed in all of them.
 
-## Tables
+## 5. Run order
 
-| Layer | Tables |
+Open each notebook, connect to Serverless and click **Run all**, in this order:
+
+1. `01_bronze`
+2. `02_silver`
+3. `03_gold` 
+
+Each notebook ends with a summary table that should show the numbers.
+
+## 6. Tables created
+
+| Layer | Table | Content |
+|---|---|---|
+| Bronze | `tracks_bronze`, `artists_bronze` | Raw copy of each CSV, all columns as text, plus `_source_file`, `_source_path`, `_ingested_at` |
+| Bronze | `dict_artists_bronze` | The JSON file as one text value (`raw_json`), plus the same three columns |
+| Silver | `tracks_silver` | Clean tracks with correct types |
+| Silver | `tracks_quarantine` | Tracks that fail a blocking rule (empty in this dataset) |
+| Silver | `artists_silver` | Clean artists with correct types |
+| Silver | `artists_quarantine` | Artists that fail a blocking rule (empty in this dataset) |
+| Silver | `track_artist_silver` | One row per (track, artist) |
+
+## 7. Expected results
+
+| Step | Result |
 |---|---|
-| Bronze | `tracks_bronze`, `artists_bronze`, `dict_artists_bronze` |
-| Silver, tracks | `tracks_silver`, `tracks_silver_quarantine`, `tracks_silver_exceptions`, `tracks_silver_quality_log` |
-| Silver, artists | `artists_silver`, `artists_silver_quarantine`, `artists_silver_exceptions`, `artists_silver_quality_log` |
-| Silver, bridges | `track_artist_silver`, `artist_genre_silver`, `track_artist_silver_exceptions` |
+| Bronze | tracks 586,672 · artists 1,162,095 · dict_artists 1 (rows in file = rows read = rows saved) |
+| Silver tracks | 586,672 accepted · 0 quarantined |
+| Silver artists | 1,162,095 accepted · 0 quarantined |
+| `track_artist_silver` | 757,170 rows |
 
-## Bronze
+## 8. Quality checks (Silver)
 
-| Source | Bronze table | Columns |
-|---|---|---|
-| `tracks.csv` | `tracks_bronze` | the 20 source columns + `_source_file`, `_source_path`, `_ingested_at` |
-| `artists.csv` | `artists_bronze` | the 5 source columns + the 3 provenance fields |
-| `dict_artists.json` | `dict_artists_bronze` | `raw_json` (whole file as text) + the 3 provenance fields |
+| Rule | Check | Type | If it fails | Result |
+|---|---|---|---|---|
+| T-01 | `track_id` is not null | completeness | quarantine | 0 |
+| T-02 | `popularity` between 0 and 100 | validity | quarantine | 0 |
+| T-03 | `duration_ms` > 0 | validity | quarantine | 0 |
+| T-04 | `name` is not null | completeness | warning | 71 |
+| T-05 | `tempo` > 0 | domain | warning | 328 |
+| T-06 | `track_id` is unique | uniqueness | stop (assert) | 0 duplicates |
+| A-01 | `artist_id` is not null | completeness | quarantine | 0 |
+| A-02 | `popularity` between 0 and 100 | validity | quarantine | 0 |
+| A-03 | `followers` is not null | completeness | warning | 11 |
+| A-04 | `artist_id` is unique | uniqueness | stop (assert) | 0 duplicates |
+| B-01 | every `artist_id` in `track_artist_silver` exists in `artists_silver` | relationship | warning | 26,224 rows (3.46%), 16,728 ids |
 
-What Bronze does: explicit schema with every column as text (`StringType`), no cleaning, no duplicate removal, no conversion of dates or lists. The CSV reads use `FAILFAST`, so a malformed row stops the read instead of being dropped silently: the parser rejected 0 records in `tracks.csv` and `artists.csv`. For each CSV, the records in the file (counted independently with Python's `csv` module), the records read by Spark and the records saved in Bronze are equal.
+Also in every table: accepted rows + quarantined rows = input rows.
 
-`dict_artists.json` is stored unparsed, as one record, because Bronze keeps the source as it comes. It is not used in Silver: it has no genres, followers or popularity, and neither business question needs it.
+B-01 means that some artists that appear in `tracks.csv` are not in `artists.csv`. The tracks are kept, and in Gold the artist information is empty for those rows.
 
-## Silver and quality
+## 9. Running it again
 
-- `tracks_silver` (586,672 rows) and `artists_silver` (1,162,095 rows) keep every Bronze record: nothing was quarantined or removed in this load.
-- The bridge tables turn the list-like columns into rows: `track_artist_silver` (757,170 rows) and `artist_genre_silver` (468,680 rows). Song counts must come from `tracks_silver` (distinct `track_id`), never from the bridge rows, which overstate songs by 29.1%.
-- 18 quality rules cover completeness, validity, uniqueness, domain and relationships. Records that fail a warning rule are kept and flagged; records that fail a blocking rule go to quarantine; a fail-fast rule stops the run. Results and the before-and-after summary are in `02_silver_tracks`, `03_silver_artists` and `04_quality`, and in the report.
-- Two techniques of `03_silver_artists` are not in the practice sessions (`posexplode` and `ast.literal_eval`) and are declared in the notebook where they are used.
+Every notebook can be run again from the top:
 
-## Rerunning
+- Bronze and Silver tables are saved with `overwrite` (Silver tables are dropped first), so running again does not duplicate rows.
+- Each notebook reads the tables of the previous layer, never its own output.
+- Each notebook checks its row counts with `assert`. If a number does not match, the notebook stops with a message.
 
-Every table is written with `overwrite`. Running a notebook again replaces its tables with a complete new result; nothing is duplicated, and the original files are not touched. The Bronze tables get a new `_ingested_at` and the Silver tables a new `silver_run_id`. This policy is valid for a complete initial load; an incremental delivery would need another one (for example `append` or `MERGE`). To repeat the whole run safely, run the notebooks again in the order above.
+## 10. Repository
 
-## Report
-
-The technical report (PDF) is delivered with this repository. It contains the ETL flow diagram, the loading strategy, the Silver and quality decisions, the risks and limitations, and the data dictionaries (appendices).
-
-## Contribution record
-
-| Member | Notebooks | Report |
-|---|---|---|
-| Elena Saez | `00_config`, `01_bronze` | Sections 1 to 5 (context, sources, ETL design, Bronze) |
-| Marta Albea | `02_silver_tracks` | Section 6 (preparation of `tracks_silver`) and Appendix A |
-| Montserrat Rodríguez-Pina | `03_silver_artists`, `04_quality` | Sections 7 and 8, the B-01 analysis, and Appendix B |
-
-## AI use
-
-The use of AI tools in this project is declared in the AI-use appendix delivered with Part 2.
+```
+notebooks/   01_bronze, 02_silver
+README.md
+```
