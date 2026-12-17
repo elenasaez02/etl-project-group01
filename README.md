@@ -111,6 +111,6 @@ Every notebook can be run again from the top:
 ## 10. Repository
 
 ```
-notebooks/   01_bronze, 02_silver
+notebooks/   01_bronze, 02_silver, 03_gold
 README.md
 ```
