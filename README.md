@@ -152,6 +152,7 @@ We rewrote Part 1 after the professor's feedback to make the project simpler to 
 - **Bridge table:** `track_artist_silver` no longer has the columns `artist_order` and `n_artists`.
 - **Report figures:** every figure of the report now has an output in a notebook (see `03_gold`, section 5 and the sections named in the report).
 - **Text:** Markdown cells were rewritten so they describe what the code does.
+- **New in Part 2:** 03_gold with two Gold tables, independent validation, final checks and evidence.
 
 
 ## 14. Who did what
@@ -172,4 +173,5 @@ We used Claude as a support tool during the whole project. We used it to underst
 notebooks/   01_bronze, 02_silver, 03_gold
 README.md
 Report_Final.pdf
+AI_statement.pdf
 ```
